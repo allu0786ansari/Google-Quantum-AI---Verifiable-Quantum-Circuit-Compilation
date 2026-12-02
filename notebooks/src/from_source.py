@@ -222,15 +222,48 @@ print('data:', DATA, '| Python', sys.version.split()[0], '| cpus', os.cpu_count(
 # ## 2. Locating sources, integrity and provenance checks
 
 # %%
-def find_input_file(name, hint):
-    hits = [p for p in walk_files(INPUT) if p.name == name and hint in p.as_posix()]
-    return hits[0] if len(hits) == 1 else None
+_found = {}
 
 
-def find_input_dir(dirname, marker, hint):
-    hits = sorted({p.parent for p in walk_files(INPUT, 12)
-                   if p.name == marker and p.parent.name == dirname and hint in p.as_posix()})
-    return hits[0] if len(hits) == 1 else None
+def find_input_file(name, hint, sha=None):
+    """An attached input file, found by name anywhere under /kaggle/input and confirmed by its pinned SHA-256
+    (so the dataset's mount path does not matter)."""
+    key = (name, sha)
+    if key not in _found:
+        hits = [p for p in walk_files(INPUT, 14) if p.name == name]
+        if sha:
+            hits = [p for p in hits if sha256(p) == sha]
+        if len(hits) > 1:
+            hits = [p for p in hits if hint in p.as_posix()] or hits[:1]
+        _found[key] = hits[0] if hits else None
+    return _found[key]
+
+
+def find_input_dir(dirname, marker, hint, must_have=()):
+    """An attached source folder, found by its layout (a `dirname` folder holding `marker` and `must_have`)."""
+    key = (dirname, marker, tuple(must_have))
+    if key not in _found:
+        hits = sorted({p.parent for p in walk_files(INPUT, 14)
+                       if p.name == marker and p.parent.name == dirname
+                       and all((p.parent / m).exists() for m in must_have)})
+        if len(hits) > 1:
+            hits = [p for p in hits if hint in p.as_posix()] or hits[:1]
+        _found[key] = hits[0] if hits else None
+    return _found[key]
+
+
+def show_inputs(depth=4, limit=60):
+    """Print the folders under /kaggle/input, to see where Kaggle mounted the attached datasets."""
+    shown = 0
+    for folder, dirs, files in os.walk(INPUT, followlinks=True):
+        level = len(Path(folder).relative_to(INPUT).parts)
+        if level >= depth:
+            dirs[:] = []
+        print('   ' + '  ' * level + (Path(folder).name or str(INPUT)) + f'/  ({len(files)} files)')
+        shown += 1
+        if shown >= limit:
+            print('   ...')
+            return
 
 
 def safe_untar(archive, dest):
@@ -301,9 +334,9 @@ def assert_not_a_copy(built_files, trees):
 
 def preflight():
     """Say up front which sources can run, so a missing input is visible before hours of building."""
-    have = {'v155_isr': find_input_file(V155['file'], V155['hint']) is not None,
-            'rithvik_dqi': find_input_dir('dqi', 'build.sh', RITHVIK['hint']) is not None,
-            'q2026_v154_chem': find_input_file(V154_CHEM['file'], V154_CHEM['hint']) is not None}
+    have = {'v155_isr': find_input_file(V155['file'], V155['hint'], V155['sha']) is not None,
+            'rithvik_dqi': find_input_dir('dqi', 'build.sh', RITHVIK['hint'], ('src/gen/syed',)) is not None,
+            'q2026_v154_chem': find_input_file(V154_CHEM['file'], V154_CHEM['hint'], V154_CHEM['sha']) is not None}
     for task, names in CANDIDATES.items():
         for n in names:
             if n in have:
@@ -312,7 +345,9 @@ def preflight():
                 print(f'{task:9} {n:16} from GitHub (needs Internet on)')
     first_missing = [names[0] for names in CANDIDATES.values() if names[0] in have and not have[names[0]]]
     if first_missing:
-        print(f'\nWARNING: the best source is not attached for {first_missing}; the result will be lower than expected.')
+        print(f'\nWARNING: the best source is not attached for {first_missing}; the result will be lower than expected '
+              '(about 27 instead of about 31). Attach the datasets named in the first cell. Inputs found now:')
+        show_inputs()
     if SOURCE_DIR is None:
         r = subprocess.run(['git', 'ls-remote', SOURCE_REPO, 'HEAD'], capture_output=True, text=True, timeout=60,
                            env=dict(os.environ, GIT_TERMINAL_PROMPT='0'))
@@ -330,10 +365,11 @@ preflight()
 
 # %%
 def build_v155_isr():
-    arch = find_input_file(V155['file'], V155['hint'])
+    arch = find_input_file(V155['file'], V155['hint'], V155['sha'])
     if arch is None:
-        raise LookupError('dataset dziyanavalenta/q2026-v155-isr-generator is not attached')
-    assert arch.stat().st_size == V155['bytes'] and sha256(arch) == V155['sha'], 'v155 source archive differs from the pinned release'
+        raise LookupError('dataset dziyanavalenta/q2026-v155-isr-generator is not attached (no isr_source_targz.bin '
+                          'with the pinned SHA-256 under /kaggle/input)')
+    assert arch.stat().st_size == V155['bytes'], 'v155 source archive differs from the pinned release'
     src = safe_untar(arch, WORK / 'v155' / 'src')
     package = src / 'isr_source'
     assert (package / 'build.py').is_file(), 'v155 release has no isr_source/build.py'
@@ -357,7 +393,7 @@ def build_syed46():
 
 
 def build_rithvik_dqi():
-    source = find_input_dir('dqi', 'build.sh', RITHVIK['hint'])
+    source = find_input_dir('dqi', 'build.sh', RITHVIK['hint'], ('src/gen/syed',))
     if source is None:
         raise LookupError('dataset rithvikredrouthu/qcc-milestone-generators is not attached')
     root = WORK / 'rithvik'
@@ -404,10 +440,10 @@ def build_syed889():
 
 
 def build_q2026_v154_chem():
-    arch = find_input_file(V154_CHEM['file'], V154_CHEM['hint'])
+    arch = find_input_file(V154_CHEM['file'], V154_CHEM['hint'], V154_CHEM['sha'])
     if arch is None:
-        raise LookupError('dataset dziyanavalenta/q2026-v154-chemistry-generator is not attached')
-    assert sha256(arch) == V154_CHEM['sha'], 'v154 chemistry archive differs from the pinned release'
+        raise LookupError('dataset dziyanavalenta/q2026-v154-chemistry-generator is not attached (no '
+                          'chemistry_source_targz.bin with the pinned SHA-256 under /kaggle/input)')
     src = safe_untar(arch, WORK / 'v154chem' / 'src')
     roots = [p.parent for p in walk_files(src, 12)
              if p.name == 'build.py' and (p.parent / 'BUILD.json').is_file() and (p.parent / 'README.md').is_file()]
