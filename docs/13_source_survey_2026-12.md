@@ -58,3 +58,12 @@ GitHub.
 - Second-seed verification for invsqrt and chemistry. `report.json` lists every attempt with its reason.
 - Dry run here: stub builders standing in for the third-party builds, quick verification. Missing inputs were
   skipped, a planted copied circuit was rejected, fallback and packaging worked.
+
+## Fix (2 Dec): upstream repository gone
+
+`github.com/Agnuxo1/qvc-chemistry-compiler` stopped being public. The Kaggle run failed at the fallback download
+with `could not read Username`. The files the notebook needs are now mirrored unchanged, with their licence and
+notice files, in `third_party/qvc-chemistry-compiler/` of our public repository, at commit `aee12ca2…`
+(see `MIRROR.md` there). The notebook fetches that commit, and all SHA-256 pins are unchanged. Git no longer prompts
+for a password, so a failed fetch fails at once. A preflight step prints which datasets are attached and whether
+GitHub is reachable before anything is built.

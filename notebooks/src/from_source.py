@@ -10,11 +10,11 @@
 # | Task | Source (priority order) | Authors | Licence | Documented cost |
 # |---|---|---|---|---|
 # | invsqrt | `q2026-v155-isr-generator` (Kaggle dataset `dziyanavalenta/q2026-v155-isr-generator`) | team Quantum 2026, on team ThemBones' generator, a fork of Syed Asad Ali's generator | Apache-2.0 | 62,993.5 (39 qubits) |
-# | invsqrt | 46-qubit generator `invsqrt_source.zip` (GitHub `Agnuxo1/qvc-chemistry-compiler`) | Syed Asad Ali and his AI-agent team | Apache-2.0 | 80,163 (46 qubits) |
+# | invsqrt | 46-qubit generator `invsqrt_source.zip` (`Agnuxo1/qvc-chemistry-compiler`, mirrored in our repo) | Syed Asad Ali and his AI-agent team | Apache-2.0 | 80,163 (46 qubits) |
 # | dqi | `qcc-milestone-generators/dqi` (Kaggle dataset `rithvikredrouthu/qcc-milestone-generators`) | Rithvik Redrouthu, on Syed Asad Ali's decoder source | Apache-2.0 | 3.0945e11 (890 qubits, 0 failures) |
-# | dqi | 889-qubit decoder generator `dqi_source.zip` (GitHub `Agnuxo1/qvc-chemistry-compiler`) | Syed Asad Ali and his AI-agent team | Apache-2.0 | 3.607e11 (889 qubits) |
+# | dqi | 889-qubit decoder generator `dqi_source.zip` (`Agnuxo1/qvc-chemistry-compiler`, mirrored in our repo) | Syed Asad Ali and his AI-agent team | Apache-2.0 | 3.607e11 (889 qubits) |
 # | dfthcsos | optional: `q2026-v154-chemistry-generator` (Kaggle dataset `dziyanavalenta/q2026-v154-chemistry-generator`) | team Quantum 2026 | see note below | 2.563e8 |
-# | dfthcsos | (8, 143, 44) table + GF(2) product-plan loader compiler `recipes/h14-deep512` (GitHub `Agnuxo1/qvc-chemistry-compiler`) | Francisco Angulo de Lafuente; loader design after mrmeows, somejoint, kirilltym, marculera | MIT or Apache-2.0 | 2.951e8 |
+# | dfthcsos | (8, 143, 44) table + GF(2) product-plan loader compiler `recipes/h14-deep512` (`Agnuxo1/qvc-chemistry-compiler`, mirrored in our repo) | Francisco Angulo de Lafuente; loader design after mrmeows, somejoint, kirilltym, marculera | MIT or Apache-2.0 | 2.951e8 |
 #
 # Each source names further upstream authors in its own LICENSE / NOTICE / CREDITS files (Syed Asad Ali first,
 # team ThemBones, Atakan Aldemir and co-authors, James Day, manwithacat and others); keep those files and this
@@ -36,7 +36,9 @@
 # 1. *Add input → Competition*: this competition.
 # 2. *Add input → Datasets*: `dziyanavalenta/q2026-v155-isr-generator` and `rithvikredrouthu/qcc-milestone-generators`
 #    (optional, licence permitting: `dziyanavalenta/q2026-v154-chemistry-generator`).
-# 3. Turn **Internet on**: the fallback sources and the default chemistry come from GitHub.
+# 3. Turn **Internet on**: the fallback sources and the default chemistry come from GitHub (our repository's
+#    unchanged mirror of `Agnuxo1/qvc-chemistry-compiler`, which is no longer public). Section 2 prints which
+#    sources are attached and reachable before anything is built.
 # 4. Run all (about 1.5-3 hours; add 2-6 hours with the optional chemistry source).
 # 5. Upload `/kaggle/working/submission.zip` on the Submit page.
 #
@@ -56,9 +58,12 @@ SECOND_SALT = 'vqcc-second-seed'   # also verify invsqrt and chemistry with othe
 DQI_SECOND_SALT = False            # a second full dqi verification (about as long as the first)
 REQUIRE_HASH_MATCH = False         # True: reject a build that differs from its documented SHA-256 even if it verifies
 CHEM_V154_TIMEOUT_H = 6.0
-SOURCE_REPO = 'https://github.com/Agnuxo1/qvc-chemistry-compiler.git'
-SOURCE_COMMIT = 'b0b0a4ffb18b13a2faa92972c9c6b737f2d13e78'
-SOURCE_DIR = None                  # a folder holding that repository, to skip the download
+# Fallback sources. The original repository (github.com/Agnuxo1/qvc-chemistry-compiler, commit b0b0a4f) is no longer
+# public; its files are mirrored unchanged, with their licences, in third_party/qvc-chemistry-compiler of our repository.
+SOURCE_REPO = 'https://github.com/allu0786ansari/Google-Quantum-AI---Verifiable-Quantum-Circuit-Compilation.git'
+SOURCE_COMMIT = 'aee12ca2f67e5355edf2538883dc0e1807eef3d0'
+SOURCE_SUBDIR = 'third_party/qvc-chemistry-compiler'
+SOURCE_DIR = None                  # a folder holding those files (e.g. an attached dataset), to skip the download
 LOCAL_DATA = None                  # only outside Kaggle: folder with verifiers/, kickmix/ and sample_submission/
 
 # Pinned inputs and documented outputs
@@ -256,12 +261,18 @@ def github_repo():
         if SOURCE_DIR:
             _repo = Path(SOURCE_DIR)
         else:
-            _repo = WORK / 'github_sources'
-            _repo.mkdir()
-            run(['git', 'init', '-q'], cwd=_repo)
-            run(['git', 'remote', 'add', 'origin', SOURCE_REPO], cwd=_repo)
-            run(['git', 'fetch', '-q', '--depth', '1', 'origin', SOURCE_COMMIT], cwd=_repo, timeout=900)
-            run(['git', 'checkout', '-q', 'FETCH_HEAD'], cwd=_repo)
+            clone = WORK / 'github_sources'
+            clone.mkdir()
+            env = dict(os.environ, GIT_TERMINAL_PROMPT='0')     # fail at once instead of asking for a password
+            try:
+                run(['git', 'init', '-q'], cwd=clone, env=env)
+                run(['git', 'remote', 'add', 'origin', SOURCE_REPO], cwd=clone, env=env)
+                run(['git', 'fetch', '-q', '--depth', '1', 'origin', SOURCE_COMMIT], cwd=clone, env=env, timeout=900)
+                run(['git', 'checkout', '-q', 'FETCH_HEAD'], cwd=clone, env=env)
+            except RuntimeError as ex:
+                raise RuntimeError(f'could not download {SOURCE_REPO} at {SOURCE_COMMIT[:12]}: is Internet on in the '
+                                   'notebook settings (Session options -> Internet)?') from ex
+            _repo = clone / SOURCE_SUBDIR
         for rel, want in GITHUB_PINNED.items():
             got = sha256(_repo / rel)
             assert got == want, f'{rel}: SHA-256 {got} differs from the pinned {want}'
@@ -288,7 +299,28 @@ def assert_not_a_copy(built_files, trees):
                 raise RuntimeError(f'{f.name} is byte-identical to the shipped file {other}: a copy, not a build')
 
 
-SOURCES_USED = {}
+def preflight():
+    """Say up front which sources can run, so a missing input is visible before hours of building."""
+    have = {'v155_isr': find_input_file(V155['file'], V155['hint']) is not None,
+            'rithvik_dqi': find_input_dir('dqi', 'build.sh', RITHVIK['hint']) is not None,
+            'q2026_v154_chem': find_input_file(V154_CHEM['file'], V154_CHEM['hint']) is not None}
+    for task, names in CANDIDATES.items():
+        for n in names:
+            if n in have:
+                print(f'{task:9} {n:16} {"attached" if have[n] else "NOT ATTACHED (Add input -> Datasets), will be skipped"}')
+            else:
+                print(f'{task:9} {n:16} from GitHub (needs Internet on)')
+    first_missing = [names[0] for names in CANDIDATES.values() if names[0] in have and not have[names[0]]]
+    if first_missing:
+        print(f'\nWARNING: the best source is not attached for {first_missing}; the result will be lower than expected.')
+    if SOURCE_DIR is None:
+        r = subprocess.run(['git', 'ls-remote', SOURCE_REPO, 'HEAD'], capture_output=True, text=True, timeout=60,
+                           env=dict(os.environ, GIT_TERMINAL_PROMPT='0'))
+        print('GitHub fallback sources:', 'reachable' if r.returncode == 0 else
+              'NOT reachable: turn Internet on (Session options -> Internet) or set SOURCE_DIR')
+
+
+preflight()
 
 # %% [markdown]
 # ## 3. Builders: each runs its generator exactly as its authors document it
@@ -553,7 +585,7 @@ n_angle = len([n for n in names if n.startswith('dfthcsos/angle_k_')])
 assert {'invsqrt.kmb', 'dqi.kmb', 'dfthcsos/submission.npz'} <= names
 assert sorted(n for n in names if n.startswith('dfthcsos/angle_k_')) == sorted(f'dfthcsos/angle_k_{i}.kmb' for i in range(n_angle))
 json.dump(dict(tasks=REPORT, attempts=ATTEMPTS, ratios=ratios, overall=overall, verify=VERIFY,
-               github_commit=SOURCE_COMMIT, submission_zip_sha256=sha256(zip_path)),
+               fallback_source_commit=SOURCE_COMMIT, submission_zip_sha256=sha256(zip_path)),
           open(OUT / 'report.json', 'w'), indent=1, default=str)
 shutil.rmtree(SUB, ignore_errors=True)
 shutil.rmtree(WORK, ignore_errors=True)
